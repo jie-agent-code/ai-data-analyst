@@ -11,18 +11,22 @@
 
 | 特性 | 说明 |
 |------|------|
-| 🧠 **多模型支持** | OpenAI / DeepSeek / Anthropic / Ollama，一键切换 |
+| 🧠 **多模型支持** | OpenAI / DeepSeek / Anthropic / Ollama / SiliconFlow，一键切换 |
+| 🤖 **AI 数据分析** | CSV/Excel 上传 → 自动统计 + AI 洞察 + 主动发现异常 + 追问引导 |
+| 📄 **智能报告** | 分析后自动编排 PDF/Word 专业报告，内含 LLM 编写的业务解读 |
+| 🔍 **主动探索** | 规则引擎自动扫描跨维度异常、趋势突变、指标矛盾，生成发现卡片 |
+| 📊 **智能图表** | 自动选型（柱/折/饼/直方/箱线）+ 标注峰值/趋势线/异常值 |
 | 🔍 **联网搜索** | DuckDuckGo 实时搜索 + 多源交叉验证 + 可信度标注 |
 | 📄 **文件操作** | 安全沙箱内的文件读写、目录浏览，含路径穿越防护 |
 | 🐍 **代码执行** | Python 沙箱，AST 级安全校验，禁止危险操作 |
-| 📊 **数据可视化** | 柱状图/饼图/折线图自动生成（matplotlib） |
-| 📋 **任务规划** | 复杂任务自动拆解为子步骤，逐步执行，支持失败重规划 |
+| 📋 **任务规划** | Plan-and-Execute 模式，复杂任务自动拆解，支持失败重规划 |
 | 🔄 **容错重试** | 指数退避重试（最多 3 次，间隔翻倍），网络抖动不阻断流程 |
 | 💬 **Web UI** | Chainlit 现代化聊天界面，流式输出 + 工具调用可视化 |
 | 💾 **会话管理** | 自动持久化、历史会话恢复、多会话切换 |
 | 🔌 **MCP 协议** | 支持 Model Context Protocol，可扩展接入外部工具生态 |
 | 🐳 **Docker 部署** | 多阶段构建，一条命令启动 |
-| 🧪 **测试覆盖** | pytest 89 个用例通过，覆盖沙箱安全 / 记忆裁剪 / 重试逻辑 |
+| 🧪 **测试覆盖** | 92 个用例，覆盖沙箱安全 / 记忆裁剪 / 重试逻辑 / 发现引擎 |
+| ✍️ **内容生成** | 主题研究自动写文章 + PDF 批量结构化摘要 |
 
 ## 🏗️ 系统架构
 
@@ -31,33 +35,60 @@ graph TD
     subgraph UI["用户界面层"]
         CLI["🖥️ CLI (main.py) <br/> Rich + prompt_toolkit"]
         Web["🌐 Web UI (ui/app.py) <br/> Chainlit"]
+        Dashboard["📊 仪表盘 (ui/dashboard.py) <br/> Streamlit"]
     end
 
-    subgraph Core["核心层 (core/)"] 
-        Graph["agent_graph.py <br/> LangGraph 状态图 <br/> ReAct Agent + Planning"]
-        Factory["model_factory.py <br/> LLM 工厂 <br/> OpenAI / Anthropic / Ollama"]
-        Planner["planner.py <br/> 任务规划器 <br/> Plan-and-Execute"]
-        Retry["retry.py <br/> 指数退避重试 <br/> 工具调用容错"]
+    subgraph Core["核心层 (core/)"]
+        Graph["agent_graph.py <br/> LangGraph 状态图 <br/> ReAct + Plan-and-Execute"]
+        Factory["model_factory.py <br/> LLM 工厂 <br/> 5 种 Provider"]
+        Planner["planner.py <br/> 任务规划器"]
+        Retry["retry.py <br/> 指数退避重试"]
     end
 
-    subgraph Tools["工具层 (tools/)"]
-        File["file_tools.py <br/> 文件读写/目录浏览"]
-        Search["search_tools.py <br/> DuckDuckGo 搜索/网页抓取"]
-        Code["code_tools.py <br/> Python 沙箱执行"]
-        MCP["mcp_tools.py <br/> MCP 协议适配"]
+    subgraph Pipelines["🧠 AI 流水线层 (core/pipelines/)"]
+        DataP["data_pipeline.py <br/> 自动统计+图表"]
+        InsightP["insight_pipeline.py <br/> LLM 洞察生成"]
+        DiscoveryP["discovery_pipeline.py <br/> 主动发现引擎"]
+        SmartChart["smart_chart.py <br/> 智能图表选型+标注"]
+        ReportP["report_orchestrator.py <br/> 分析→报告自动编排"]
+    end
+
+    subgraph Tools["工具层 (tools/) 19个工具"]
+        File["file_tools.py"]
+        Search["search_tools.py"]
+        Code["code_tools.py"]
+        Chart["chart_tools.py + smart_chart_tools.py"]
+        Data["data_tools.py + discovery_tools.py"]
+        Report["report_tools.py"]
     end
 
     subgraph Memory["记忆层 (memory/)"]
         Chat["chat_memory.py <br/> 滑动窗口 + 自动摘要"]
-        Session["session_store.py <br/> JSON 持久化/CRUD"]
+        Session["session_store.py <br/> JSON 持久化"]
     end
 
     CLI --> Graph
     Web --> Graph
-    Graph --> Factory
-    Graph --> Planner
+    Dashboard --> Graph
+    Graph --> Pipelines
     Graph --> Tools
     Graph --> Memory
+```
+
+### 核心差异化：AI 数据分析闭环
+
+```
+用户上传 CSV
+    ↓
+DataPipeline (统计 + 图表)
+    ↓
+InsightPipeline (LLM 写洞察: "利润增速放缓，建议...")
+    ↓
+DiscoveryPipeline (自动发现异常: 🔴 华南退货率是华东2倍)
+    ↓
+ReportOrchestrator (编排为 PDF/Word 专业报告)
+    ↓
+Agent 展示发现卡片 + 追问: "退货率异常要深入看吗？"
 ```
 
 ## ⚡ 5 分钟快速体验（面试官看这里）
@@ -83,6 +114,10 @@ chainlit run ui/app.py
 
 # 5. 跑测试验证完整度
 pytest tests/ -v
+
+# 6. （可选）启动可视化仪表盘
+streamlit run ui/dashboard.py
+# 浏览器打开 http://localhost:8501，上传 CSV/Excel 体验数据分析
 ```
 
 ## 🚀 快速启动（详细版）
@@ -142,6 +177,53 @@ agent-cli
 ```bash
 docker-compose up -d
 ```
+
+## 📖 Demo 演示（数据分析核心流程）
+
+### 1. 分析数据 + AI 洞察
+
+```
+> 分析 sales_data.csv
+```
+
+Agent 输出：
+```
+📊 分析完成，发现几个值得关注的点：
+
+🔴 高退货率伴随高满意度，值得警惕
+   退货率=2.1% 但客户满意度=89.5
+   追问：高满意度下为何仍有高退货？是否某个产品/地区拖了后腿？
+
+🟡 退货率波动显著，可能存在突变
+   标准差1.1，变异系数52%
+   追问：退货率在哪个月份/产品上出现了突变？按月拆解看看？
+
+🟡 销售额与利润强正相关 (r=0.96)
+   追问：是否存在"高销售额低利润"的订单？看一下利润率分布？
+
+想深入哪个方向？
+```
+
+### 2. 智能图表（自动选型 + 标注）
+
+```
+> 看退货率的趋势
+```
+→ Agent 自动选择折线图，标注峰值和趋势线
+
+### 3. 生成专业报告
+
+```
+> 生成 PDF 报告，重点看退货率和利润
+```
+→ 输出 4 章专业报告，含 6 张嵌入图表 + AI 业务洞察
+
+### 4. 迭代深入
+
+```
+> 华南退货率异常，拆到产品维度看看
+```
+→ Agent 利用上下文继续深入，不从头分析
 
 ## 📖 使用示例
 
@@ -234,42 +316,57 @@ agent/
 ├── main.py              # CLI 入口
 ├── config.py            # 全局配置 (pydantic-settings)
 ├── pyproject.toml       # 项目元数据与依赖
-├── Dockerfile           # Docker 多阶段构建
-├── docker-compose.yml   # Docker 编排
 ├── core/                # 核心逻辑
 │   ├── agent_graph.py   # LangGraph 状态图 (ReAct + Planning)
-│   ├── model_factory.py # LLM 工厂 (OpenAI/Anthropic/Ollama)
+│   ├── model_factory.py # LLM 工厂 (5 Providers)
 │   ├── planner.py       # 任务规划器 (Plan-and-Execute)
-│   └── retry.py         # 指数退避重试 (工具调用容错)
-├── tools/               # 工具层
+│   ├── retry.py         # 指数退避重试
+│   └── pipelines/       # 🧠 AI 流水线层
+│       ├── data_pipeline.py         # 数据分析
+│       ├── insight_pipeline.py      # AI 洞察生成
+│       ├── discovery_pipeline.py    # 主动发现引擎
+│       ├── smart_chart.py           # 智能图表（选型+标注）
+│       ├── report_pipeline.py       # PDF/Word 生成
+│       ├── report_orchestrator.py   # 报告自动编排
+│       ├── compare_pipeline.py      # 文件对比
+│       └── content_pipeline.py      # 内容生成
+├── tools/               # 工具层 (19个工具)
 │   ├── file_tools.py    # 文件操作
 │   ├── search_tools.py  # 网络搜索
 │   ├── code_tools.py    # Python 沙箱
-│   ├── chart_tools.py   # 图表生成 (matplotlib)
-│   ├── time_tools.py    # 时间查询
-│   └── mcp_tools.py     # MCP 协议适配
+│   ├── chart_tools.py   # 基础图表
+│   ├── smart_chart_tools.py  # 智能图表
+│   ├── data_tools.py    # 数据分析
+│   ├── discovery_tools.py    # 探索发现
+│   ├── report_tools.py  # 报告生成
+│   ├── workspace_tools.py    # 工作区扫描
+│   └── ...
 ├── memory/              # 记忆层
-│   ├── chat_memory.py   # 对话记忆 (滑动窗口 + 自动摘要)
+│   ├── chat_memory.py   # 对话记忆
 │   └── session_store.py # 会话持久化
 ├── prompts/             # 提示词模板
-│   ├── system_prompts.py    # Agent 系统提示词 + 多源验证规范
-│   └── planner_prompts.py   # 任务规划提示词 + JSON Schema
-├── ui/                  # Web UI
-│   ├── app.py           # Chainlit 入口
-│   └── chainlit.md      # 欢迎页
-└── tests/               # 测试
-    ├── test_model_factory.py
-    ├── test_planner.py
-    ├── test_tools.py
-    └── test_memory.py
+│   ├── system_prompts.py    # Agent 系统提示词
+│   └── planner_prompts.py   # 任务规划提示词
+├── ui/                  # 用户界面
+│   ├── app.py           # Chainlit Web UI
+│   └── dashboard.py     # Streamlit 仪表盘
+└── tests/               # 测试 (92 cases)
+    ├── test_discovery.py  # 发现引擎测试（新增）
+    └── ...
 ```
 
 ## 🎯 面试演示建议
 
-1. **联网搜索 + 多源验证**：提问一个事实性问题，展示搜索→抓取→对比→可信度标注全流程
-2. **任务规划**：给一个复杂多步骤任务，观察 Planner 自动拆解
-3. **代码沙箱**：展示 Python 计算的工具调用过程
-4. **文件操作**：读写文件 + 目录浏览
+**核心亮点（讲差异化）**：
+1. **AI 数据分析闭环**：上传 CSV → 自动统计 → AI 洞察 → 主动发现异常 → 追问引导 → PDF 报告。不是工具串联，是完整分析思维链
+2. **主动发现引擎**：4 条规则自动扫描跨维度异常（如"华南退货率是华东 2 倍"），19 个工具，LLM 不做工具选择只做文本生成
+3. **Plan-and-Execute**：复杂任务自动拆解，支持失败重规划
+
+**演示流程**：
+1. 启动 `chainlit run ui/app.py`，展示欢迎页自动扫描 workspace
+2. 问「分析 sales_data.csv」，展示发现卡片 + AI 洞察
+3. 追问「华南退货率」，展示上下文关联的深入分析
+4. 问「生成 PDF 报告」，展示最终专业报告
 
 ## 🔮 后续规划
 

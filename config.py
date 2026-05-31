@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     )
 
     # ==================== LLM 提供商 ====================
-    llm_provider: Literal["openai", "anthropic", "ollama"] = Field(
+    llm_provider: Literal["openai", "anthropic", "ollama", "deepseek", "siliconflow"] = Field(
         default="openai",
         description="当前使用的 LLM 提供商",
     )
@@ -39,6 +39,34 @@ class Settings(BaseSettings):
     openai_base_url: str = Field(
         default="https://api.openai.com/v1",
         description="OpenAI API 基础 URL（可替换为代理地址）",
+    )
+
+    # ==================== DeepSeek 配置 ====================
+    deepseek_api_key: str = Field(
+        default="",
+        description="DeepSeek API Key（留空则回退到 OPENAI_API_KEY）",
+    )
+    deepseek_model_name: str = Field(
+        default="deepseek-chat",
+        description="DeepSeek 模型名称",
+    )
+    deepseek_base_url: str = Field(
+        default="https://api.deepseek.com/v1",
+        description="DeepSeek API 基础 URL",
+    )
+
+    # ==================== SiliconFlow 配置 ====================
+    siliconflow_api_key: str = Field(
+        default="",
+        description="SiliconFlow API Key（留空则回退到 OPENAI_API_KEY）",
+    )
+    siliconflow_model_name: str = Field(
+        default="deepseek-ai/DeepSeek-V3",
+        description="SiliconFlow 模型名称",
+    )
+    siliconflow_base_url: str = Field(
+        default="https://api.siliconflow.cn/v1",
+        description="SiliconFlow API 基础 URL",
     )
 
     # ==================== Anthropic 配置 ====================
@@ -131,7 +159,29 @@ class Settings(BaseSettings):
         description="工具重试最大延迟上限（秒）",
     )
 
-    @field_validator("session_dir", "tool_file_workspace", mode="after")
+    # ==================== 仪表盘配置 ====================
+    dashboard_port: int = Field(
+        default=8501,
+        ge=1024,
+        le=65535,
+        description="Streamlit 仪表盘端口",
+    )
+    dashboard_upload_dir: str = Field(
+        default="./uploads",
+        description="用户上传文件暂存目录",
+    )
+
+    # ==================== 报告配置 ====================
+    report_output_dir: str = Field(
+        default="./reports",
+        description="自动生成报告的输出目录",
+    )
+    report_company_name: str = Field(
+        default="AI Agent",
+        description="报告封面公司/项目名称",
+    )
+
+    @field_validator("session_dir", "tool_file_workspace", "dashboard_upload_dir", "report_output_dir", mode="after")
     @classmethod
     def ensure_absolute_path(cls, v: str) -> str:
         """确保路径为绝对路径"""
@@ -139,7 +189,7 @@ class Settings(BaseSettings):
             v = os.path.abspath(v)
         return v
 
-    @field_validator("openai_base_url", mode="after")
+    @field_validator("openai_base_url", "deepseek_base_url", "siliconflow_base_url", mode="after")
     @classmethod
     def strip_trailing_slash(cls, v: str) -> str:
         """去除 URL 末尾斜杠"""
@@ -151,6 +201,74 @@ class Settings(BaseSettings):
         """去除 Ollama URL 末尾斜杠"""
         return v.rstrip("/")
 
+
+# ==================== Matplotlib 中文字体配置 ====================
+
+def _detect_chinese_font() -> str:
+    """跨平台检测可用的中文字体，返回字体名称。"""
+    import sys
+
+    # 各平台常用中文字体优先级列表
+    if sys.platform == "win32":
+        candidates = [
+            "Microsoft YaHei",
+            "SimHei",
+            "SimSun",
+            "KaiTi",
+            "FangSong",
+            "YouYuan",
+        ]
+    elif sys.platform == "darwin":
+        candidates = [
+            "Arial Unicode MS",
+            "PingFang SC",
+            "Heiti SC",
+            "STHeiti",
+            "Apple LiGothic",
+        ]
+    else:  # Linux
+        candidates = [
+            "WenQuanYi Micro Hei",
+            "WenQuanYi Zen Hei",
+            "Noto Sans CJK SC",
+            "Noto Sans SC",
+            "AR PL UMing CN",
+            "DejaVu Sans",
+        ]
+
+    try:
+        from matplotlib.font_manager import FontManager
+        fm = FontManager()
+        available = {f.name for f in fm.ttflist}
+    except Exception:
+        return candidates[0]  # fallback: 返回首选字体名
+
+    for font_name in candidates:
+        if font_name in available:
+            return font_name
+
+    return candidates[0]
+
+
+def _setup_matplotlib_font() -> None:
+    """全局配置 matplotlib 中文字体，使所有图表中文正常显示。"""
+    try:
+        import matplotlib
+    except ImportError:
+        return  # matplotlib 未安装，静默跳过
+
+    font_name = _detect_chinese_font()
+
+    matplotlib.rcParams["font.sans-serif"] = [font_name, "DejaVu Sans"]
+    matplotlib.rcParams["axes.unicode_minus"] = False  # 解决负号 '-' 显示为方块的问题
+
+    import logging
+    logger = logging.getLogger(__name__)
+    logger.debug("matplotlib 中文字体已配置: %s", font_name)
+
+
+# 模块加载时自动配置 matplotlib 中文字体
+_setup_matplotlib_font()
 
 # 全局单例
 settings = Settings()

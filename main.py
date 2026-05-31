@@ -58,6 +58,7 @@ _memory: Optional[AgentMemory] = None
 _agent_graph = None
 _session_store: Optional[SessionStore] = None
 _plan_agent: Optional[PlanBasedAgent] = None
+_plan_mode: bool = False  # 是否处于 Plan-and-Execute 模式
 
 # 存储路径用于 prompt_toolkit 历史
 _HISTORY_FILE = ".agent_history"
@@ -70,7 +71,7 @@ COMMANDS = {
     "/new": "创建新会话",
     "/history": "查看历史会话列表",
     "/load <id>": "加载指定会话",
-    "/model <name>": "切换模型 (openai/anthropic/ollama)",
+    "/model <name>": "切换模型 (openai/anthropic/ollama/deepseek/siliconflow)",
     "/tools": "列出可用工具",
     "/plan": "切换 Plan-and-Execute 模式",
     "/clear": "清空当前会话记忆",
@@ -93,12 +94,13 @@ def show_help() -> None:
 
 def show_welcome() -> None:
     """显示欢迎界面"""
+    mode_hint = "[yellow]Plan-and-Execute[/yellow]" if _plan_mode else "直接执行"
     console.print()
     console.print(
         Panel.fit(
             "[bold cyan]Python AI Agent[/bold cyan]\n"
-            f"[dim]模型: {settings.llm_provider} / {_get_model_name()}[/dim]\n"
-            "输入 [yellow]/help[/yellow] 查看命令 · [yellow]/exit[/yellow] 退出",
+            f"[dim]模型: {settings.llm_provider} / {_get_model_name()} | 模式: {mode_hint}[/dim]\n"
+            "输入 [yellow]/help[/yellow] 查看命令 · [yellow]/plan[/yellow] 切换模式 · [yellow]/exit[/yellow] 退出",
             border_style="cyan",
             title="Agent 欢迎",
         )
@@ -109,7 +111,11 @@ def show_welcome() -> None:
 def _get_model_name() -> str:
     """获取当前模型名称"""
     p = settings.llm_provider
-    if p == "openai":
+    if p == "deepseek":
+        return settings.deepseek_model_name
+    elif p == "siliconflow":
+        return settings.siliconflow_model_name
+    elif p == "openai":
         return settings.openai_model_name
     elif p == "anthropic":
         return settings.anthropic_model_name
@@ -182,7 +188,7 @@ async def cmd_load_session(session_id: str) -> None:
 async def cmd_switch_model(provider: str) -> None:
     """切换模型"""
     global _agent_graph, _plan_agent
-    valid = {"openai", "anthropic", "ollama"}
+    valid = {"openai", "anthropic", "ollama", "deepseek", "siliconflow"}
     if provider not in valid:
         console.print(f"[red][ERR] 不支持的模型: {provider}，可选: {valid}[/red]")
         return
@@ -263,7 +269,7 @@ async def handle_command(text: str) -> bool:
         else:
             p = settings.llm_provider
             console.print(f"当前模型: [cyan]{p}[/cyan] - {_get_model_name()}")
-            console.print("用法: /model <openai|anthropic|ollama>")
+            console.print("用法: /model <openai|anthropic|ollama|deepseek|siliconflow>")
 
     elif cmd == "/tools":
         cmd_show_tools()
@@ -272,7 +278,16 @@ async def handle_command(text: str) -> bool:
         await cmd_clear_memory()
 
     elif cmd == "/plan":
-        console.print("[yellow]Plan-and-Execute 模式已就绪[/yellow]")
+        global _plan_mode
+        _plan_mode = not _plan_mode
+        if _plan_mode:
+            console.print(
+                "[yellow][Plan] 已切换到 Plan-and-Execute 模式[/yellow]\n"
+                "[dim]复杂任务将被自动拆解为子步骤，逐步执行并汇总结果。"
+                "再次输入 /plan 退出此模式。[/dim]"
+            )
+        else:
+            console.print("[dim][Plan] 已退出 Plan-and-Execute 模式，切换回直接执行模式[/dim]")
 
     else:
         console.print(f"[red]未知命令: {cmd}，输入 /help 查看帮助[/red]")
@@ -291,12 +306,73 @@ def _safe_text(text: str) -> str:
         return text.encode("gbk", errors="ignore").decode("gbk")
 
 
+async def stream_plan_agent_response(user_input: str) -> None:
+    """
+    Plan-and-Execute 模式：先规划，再逐步执行。
+
+    使用 Rich Live 组件显示规划和执行进度。
+    """
+    if not _plan_agent:
+        console.print("[red][ERR] Plan Agent 未初始化[/red]")
+        return
+
+    # 添加用户消息到记忆
+    if _memory is not None:
+        _memory.add_user_message(user_input)
+    _plan_agent.set_memory(_memory)
+
+    thread_id = _current_session_id or "default"
+
+    try:
+        # Phase 1: 规划
+        console.print("[yellow]正在分析任务并制定计划...[/yellow]")
+        plan = await _plan_agent.planner.create_plan(user_input, "")
+
+        # 显示计划
+        if len(plan.steps) > 1:
+            console.print(Rule("任务计划"))
+            console.print(plan.format_display())
+            console.print(Rule("开始执行"))
+        else:
+            console.print("[dim]简单任务，直接执行[/dim]")
+
+        # Phase 2: 执行
+        final_answer = await _plan_agent.execute_with_plan(
+            task=user_input,
+            context="",
+            thread_id=thread_id,
+        )
+
+        # 显示结果
+        console.print(Rule("执行结果"))
+        console.print(Markdown(_safe_text(final_answer)))
+
+        # 保存到记忆
+        if _memory is not None:
+            _memory.add_ai_message(final_answer)
+
+        # 持久化
+        if _session_store and _current_session_id and _memory is not None:
+            _session_store.save_memory(
+                _current_session_id, _memory, _get_model_name()
+            )
+
+    except Exception as e:
+        logger.exception("Plan Agent 执行出错")
+        console.print(f"\n[red][ERR] 执行出错: {e}[/red]")
+
+
 async def stream_agent_response(user_input: str) -> None:
     """
     流式执行 Agent 并实时渲染输出。
 
-    使用 Rich Live 组件实现打字机效果。
+    根据 _plan_mode 路由到 Plan-and-Execute 或直接执行模式。
     """
+    # Plan 模式路由
+    if _plan_mode and _plan_agent:
+        await stream_plan_agent_response(user_input)
+        return
+
     if not _agent_graph:
         console.print("[red][ERR] Agent 未初始化[/red]")
         return

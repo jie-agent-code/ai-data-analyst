@@ -5,12 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "python-ai-agent"
 version = "0.1.0"
-description = "基于 LangChain + LangGraph 的智能 AI Agent，支持任务规划、工具调用、多源验证和多模型切换"
+description = "基于 LangChain + LangGraph 的 AI 工作流框架，支持任务规划、内容生成、数据分析和智能报告输出"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"
 authors = [
-    { name = "Agent Developer" },
+    { name = "cqwm", email = "3203366420@qq.com" },
 ]
 keywords = ["ai-agent", "langchain", "langgraph", "llm", "chainlit"]
 classifiers = [
@@ -54,13 +54,26 @@ dev = [
     "ruff>=0.5",
 ]
 
+# 内容生成 (PDF 处理)
+content = ["pdfplumber>=0.10.0"]
+
+# 数据分析 (CSV/Excel)
+data = ["pandas>=2.0", "openpyxl>=3.1"]
+
+# 可视化仪表盘
+dashboard = ["streamlit>=1.35"]
+
+# 报告生成 (PDF/Word)
+report = ["python-docx>=1.0", "reportlab>=4.0"]
+
 # 完整安装
 all = [
-    "python-ai-agent[web,mcp,dev,deepseek]",
+    "python-ai-agent[web,mcp,dev,deepseek,content,data,dashboard,report]",
 ]
 
 [project.scripts]
 agent-cli = "agent.main:main"
+agent-dashboard = "agent.ui.dashboard:run_dashboard"
 
 [tool.setuptools.packages.find]
 exclude = ["tests*"]

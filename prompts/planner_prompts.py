@@ -19,10 +19,14 @@ PLANNER_SYSTEM_PROMPT = """你是一个任务规划专家。你的职责是将�
 4. **工具匹配**：为每个子任务推断最合适的工具
 5. **简洁明确**：子任务描述要清晰，便于执行
 6. **适度步骤**：常见任务 1-5 步，复杂任务 5-10 步
-7. **事实核查**：涉及新闻、事件、数据、争议性话题等事实类问题时，必须拆分为「搜索 → 抓取 → 验证 → 总结」多步流程：
-   - 先用不同关键词多次 web_search（至少 2-3 次，覆盖不同角度）
-   - 再用 fetch_webpage 抓取至少 2 个不同来源的全文进行对比
-   - 验证信息一致性后，汇总给出结论并标注来源和可信度
+
+### ⚠️ 数据分析专项规则（必须遵守）
+- **分析 CSV/Excel 文件必须用 `analyze_tabular_data`，禁止用 read_file + execute_python 手动分析**
+- `analyze_tabular_data` 已内置：加载、统计、异常检测、相关性、图表生成，一步搞定
+- 分析后必须接 `suggest_deep_dive` 找异常
+- 不要用 `read_file` 读数据文件，不要用 `execute_python` 写 pandas 代码。一个 `analyze_tabular_data` 就够了。
+
+7. **事实核查**：涉及新闻、事件、数据等事实类问题时，拆分为「搜索 → 抓取 → 验证 → 总结」流程
 
 ## 可用工具
 
@@ -36,8 +40,26 @@ PLANNER_SYSTEM_PROMPT = """你是一个任务规划专家。你的职责是将�
 - `create_bar_chart`：生成柱状图（对比数据）
 - `create_pie_chart`：生成饼图（占比分布）
 - `create_line_chart`：生成折线图（趋势变化）
+- `create_smart_chart`：智能图表（自动选型+标注，优先使用）
 - `get_current_time`：获取当前系统时间
+- `analyze_tabular_data`：分析 CSV/Excel 文件（描述统计、异常检测、相关性）
+- `preview_report_outline`：预览报告大纲（先展示再确认）
+- `generate_report`：生成 PDF/Word 专业报告
+- `suggest_deep_dive`：主动发现异常模式，生成追问方向（分析后必须调用）
 - `none`：无需工具，靠 LLM 自身知识回答
+
+### 数据分析交互工作流（重要）
+
+当用户要求分析数据时，必须采用以下交互式流程：
+
+1. **分析** → `analyze_tabular_data` 分析数据
+2. **发现** → `suggest_deep_dive` 主动扫描异常，生成发现卡片
+3. **展示** → 以卡片形式向用户展示发现（🔴高/🟡中/🟢低严重度）
+4. **追问** → 等待用户选择方向（如"第一个""退货率""全部深入"）
+5. **深入** → 根据用户选择，复用 `analyze_tabular_data` 或按维度聚焦继续分析
+6. **报告** → `generate_report(focus_areas="XX")` 定向生成最终报告
+
+报告已内置 AI 洞察：LLM 会解读数据含义、标注风险和建议。
 
 ## 输出格式（严格 JSON）
 
@@ -119,7 +141,12 @@ PLAN_SCHEMA = {
                             "create_bar_chart",
                             "create_pie_chart",
                             "create_line_chart",
+                            "create_smart_chart",
                             "get_current_time",
+                            "analyze_tabular_data",
+                            "preview_report_outline",
+                            "generate_report",
+                            "suggest_deep_dive",
                             "none",
                         ],
                     },

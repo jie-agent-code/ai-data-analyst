@@ -1,0 +1,33 @@
+# 自动检测文本文件，规范化换行符
+* text=auto
+
+# Python 文件强制 LF
+*.py text eol=lf
+
+# Shell 脚本强制 LF
+*.sh text eol=lf
+*.bat text eol=crlf
+
+# Markdown 文件强制 LF
+*.md text eol=lf
+
+# 配置文件
+*.toml text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.json text eol=lf
+Dockerfile text eol=lf
+.dockerignore text eol=lf
+.gitignore text eol=lf
+.gitattributes text eol=lf
+.env.example text eol=lf
+
+# 二进制文件
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.xlsx binary
+*.docx binary

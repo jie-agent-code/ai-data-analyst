@@ -4,6 +4,7 @@ Chainlit Web UI — Python AI Agent 的浏览器聊天入口
 启动方式：chainlit run ui/app.py
 """
 import asyncio
+import json
 import logging
 from typing import Optional
 
@@ -43,7 +44,11 @@ _current_session_id: Optional[str] = None
 
 def _get_model_name() -> str:
     p = settings.llm_provider
-    if p == "openai":
+    if p == "deepseek":
+        return settings.deepseek_model_name
+    elif p == "siliconflow":
+        return settings.siliconflow_model_name
+    elif p == "openai":
         return settings.openai_model_name
     elif p == "anthropic":
         return settings.anthropic_model_name
@@ -74,29 +79,56 @@ async def on_chat_start():
     # 3. 创建 Agent 图
     agent_graph = create_agent_with_planning(settings)
 
-    # 4. 恢复或创建记忆
+    # 4. 创建 Plan-and-Execute Agent
+    plan_agent = PlanBasedAgent(settings)
+
+    # 5. 恢复或创建记忆
     loaded_memory = _session_store.load_memory(_current_session_id)
     memory = loaded_memory if loaded_memory else AgentMemory()
 
-    # 5. 历史记录管理器
+    # 6. 历史记录管理器
     history_mgr = get_history_manager()
     cl.user_session.set("history_mgr", history_mgr)
 
-    # 6. 存入 Chainlit 会话
+    # 7. 存入 Chainlit 会话
     cl.user_session.set("agent_graph", agent_graph)
+    cl.user_session.set("plan_agent", plan_agent)
     cl.user_session.set("memory", memory)
     cl.user_session.set("session_id", _current_session_id)
+    cl.user_session.set("plan_mode", False)  # 默认非 Plan 模式
 
-    # 7. 欢迎消息
+    # 8. 扫描 workspace
+    ws_info = "工作区中没有数据文件，上传一份 CSV 或 Excel 开始分析吧"
+    try:
+        from agent.tools.workspace_tools import scan_workspace
+        import json as _json
+        scan_result = _json.loads(scan_workspace.func())
+        data_files = scan_result.get("data_files", [])
+        report_files = scan_result.get("report_files", [])
+
+        if data_files:
+            names = ", ".join(f"`{f['name']}`" for f in data_files[:5])
+            ws_info = f"工作区有 **{len(data_files)}** 个数据文件：{names}"
+            if len(data_files) > 5:
+                ws_info += f" 等"
+            # 智能建议
+            if any("sales" in f['name'].lower() for f in data_files):
+                ws_info += "\n\n💡 试试说「**分析销售数据**」或「**看下退货率趋势**」"
+            elif any("分析" in f['name'] or "report" in f['name'].lower() for f in data_files):
+                ws_info += "\n\n💡 试试说「**帮我看下报告**」或「**看看洞察**」"
+        if report_files:
+            rnames = ", ".join(f"`{f['name']}`" for f in report_files[:3])
+            ws_info += f"\n📄 已有 {len(report_files)} 份报告：{rnames}"
+    except Exception:
+        pass
+
+    # 9. 欢迎消息
     model_label = f"{settings.llm_provider}/{_get_model_name()}"
     existing_msgs = memory.message_count
-    history_count = len(history_mgr.list_conversations())
-    greeting = f"## 🤖 AI Agent 就绪\n\n**模型**: {model_label}  \n**会话**: `{_current_session_id}`"
+    greeting = f"你好！我是你的数据分析助手 👋\n\n{ws_info}\n\n**模型**: {model_label}  |  **模式**: 直接执行 (`/规划` 切换)"
     if existing_msgs:
-        greeting += f"  \n**已有消息**: {existing_msgs} 条"
-    if history_count:
-        greeting += f"  \n**历史记录**: {history_count} 次对话 (输入 `/历史` 查看)"
-    greeting += "\n\n可以开始提问了！试试：\n- 搜索 + 多源验证事实性问题\n- 文件读写操作\n- 执行 Python 代码\n- 复杂任务自动拆解规划\n\n命令: `/新对话` `/历史` `/加载 <编号>` `/删除 <编号>`"
+        greeting += f"  \n**本次已有**: {existing_msgs} 条消息"
+    greeting += "\n\n命令: `/新对话` `/历史` `/规划`"
 
     await cl.Message(content=greeting).send()
 
@@ -107,6 +139,8 @@ async def on_message(message: cl.Message):
     agent_graph = cl.user_session.get("agent_graph")
     memory: AgentMemory = cl.user_session.get("memory")
     session_id = cl.user_session.get("session_id")
+    plan_agent: Optional[PlanBasedAgent] = cl.user_session.get("plan_agent")
+    plan_mode: bool = cl.user_session.get("plan_mode", False)
 
     if agent_graph is None:
         await cl.Message(content="Agent 未初始化，请刷新页面").send()
@@ -117,6 +151,11 @@ async def on_message(message: cl.Message):
     # 检查是否为命令
     if user_input.startswith("/"):
         await _handle_command(user_input)
+        return
+
+    # Plan-and-Execute 模式路由
+    if plan_mode and plan_agent:
+        await _stream_plan_response(user_input, plan_agent, memory, session_id)
         return
 
     # 添加到历史记录
@@ -304,6 +343,103 @@ async def set_starters():
 # ======================== 命令处理 ========================
 
 
+async def _stream_plan_response(
+    user_input: str,
+    plan_agent: PlanBasedAgent,
+    memory: AgentMemory,
+    session_id: str,
+) -> None:
+    """Plan-and-Execute 模式：先规划再逐步执行，实时显示进度"""
+    thinking_msg = cl.Message(content="🔍 正在分析任务并制定计划...")
+    await thinking_msg.send()
+
+    # Phase 1: 规划
+    try:
+        plan_agent.set_memory(memory)
+        plan = await plan_agent.planner.create_plan(user_input, "")
+
+        # 显示计划
+        if len(plan.steps) > 1:
+            plan_lines = ["## 📋 任务计划\n"]
+            for step in plan.steps:
+                plan_lines.append(
+                    f"**Step {step.step}**: {step.description}\n"
+                    f"  └ 工具: `{step.tool}` | 预期产出: {step.expected_output}"
+                )
+            thinking_msg.content = "\n".join(plan_lines)
+        else:
+            thinking_msg.content = "（简单任务，直接执行）"
+        await thinking_msg.update()
+
+        # Phase 2: 执行每一步并显示进度
+        result_msg = cl.Message(content="")
+        accumulated_results: list[str] = []
+
+        for step_idx, step in enumerate(plan.steps):
+            step_cl = cl.Step(
+                name=f"Step {step.step}",
+                type="tool",
+                show_input=True,
+            )
+            step_cl.input = f"**{step.description}**\n工具: `{step.tool}`"
+            await step_cl.send()
+
+            step.mark_running()
+            exec_context = plan.get_execution_context()
+            step_prompt = (
+                f"请完成以下子任务：\n\n{step.description}\n\n"
+                f"预期产出：{step.expected_output}\n\n{exec_context}"
+            )
+
+            config = {
+                "configurable": {"thread_id": f"{session_id}_step_{step_idx}"},
+                "recursion_limit": 50,
+            }
+
+            try:
+                messages = [HumanMessage(content=step_prompt)]
+                step_output = ""
+                async for event in plan_agent.agent_graph.astream(
+                    {"messages": messages}, config, stream_mode="updates"
+                ):
+                    if "agent" in event:
+                        msgs = event["agent"].get("messages", [])
+                        if msgs:
+                            content = getattr(msgs[-1], "content", "")
+                            if content and not getattr(msgs[-1], "tool_calls", None):
+                                step_output += str(content)
+
+                step.mark_completed(step_output)
+                step_cl.output = step_output[:1000] or "（已完成）"
+                accumulated_results.append(f"**Step {step.step}**: {step_output[:500]}")
+            except Exception as e:
+                step.mark_failed(str(e))
+                step_cl.output = f"❌ 失败: {e}"
+                accumulated_results.append(f"**Step {step.step}** ❌ 失败: {e}")
+
+            await step_cl.update()
+
+        # Phase 3: 汇总
+        result_content = "\n\n---\n\n".join(accumulated_results) or "执行完成"
+        result_msg.content = result_content
+        await result_msg.send()
+
+        # 保存
+        memory.add_user_message(user_input)
+        memory.add_ai_message(result_content)
+
+    except Exception as e:
+        logger.exception("Plan Agent 执行出错")
+        await cl.Message(content=f"❌ 执行出错: {e}").send()
+
+    # 持久化
+    if _session_store and _current_session_id:
+        _session_store.save_memory(_current_session_id, memory, _get_model_name())
+
+
+
+
+
 async def _handle_command(text: str):
     """处理斜杠命令"""
     global _current_session_id
@@ -399,8 +535,24 @@ async def _handle_command(text: str):
         except ValueError:
             await cl.Message(content="请提供有效编号").send()
 
+    elif cmd == "/规划" or cmd == "/plan":
+        current_mode = cl.user_session.get("plan_mode", False)
+        new_mode = not current_mode
+        cl.user_session.set("plan_mode", new_mode)
+        if new_mode:
+            await cl.Message(
+                content="## 🧠 已切换到 Plan-and-Execute 模式\n\n"
+                "复杂任务将被自动拆解为子步骤，逐步执行并汇总结果。\n"
+                "输入 `/规划` 可随时退出。"
+            ).send()
+        else:
+            await cl.Message(
+                content="## 🔄 已切换回直接执行模式\n\n"
+                "Agent 将在单轮对话中直接完成任务。"
+            ).send()
+
     else:
-        await cl.Message(content=f"未知命令: {cmd}\n\n可用命令: `/新对话`, `/历史`, `/加载 <编号>`, `/删除 <编号>`").send()
+        await cl.Message(content=f"未知命令: {cmd}\n\n可用命令: `/新对话`, `/历史`, `/加载 <编号>`, `/删除 <编号>`, `/规划`").send()
 
 
 @cl.on_chat_resume

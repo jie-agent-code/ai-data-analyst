@@ -39,6 +39,11 @@ htmlcov/
 Thumbs.db
 desktop.ini
 
+# ==================== 运行时产物（不提交）====================
+workspace/
+reports/
+.pytest_cache/
+
 # ==================== 虚拟环境 ====================
 venv/
 .venv/

@@ -26,6 +26,8 @@ class ModelFactory:
         """根据 llm_provider 配置创建对应的 ChatModel"""
         provider_map: Dict[str, callable] = {
             "openai": self._create_openai,
+            "deepseek": self._create_deepseek,
+            "siliconflow": self._create_siliconflow,
             "anthropic": self._create_anthropic,
             "ollama": self._create_ollama,
         }
@@ -63,7 +65,7 @@ class ModelFactory:
                 temperature=self.settings.agent_temperature,
                 streaming=True,
                 verbose=self.settings.agent_verbose,
-                model_kwargs={"extra_body": {"thinking": {"type": "disabled"}}},
+                extra_body={"thinking": {"type": "disabled"}},
             )
 
         return ChatOpenAI(
@@ -88,6 +90,51 @@ class ModelFactory:
         return ChatAnthropic(
             model=self.settings.anthropic_model_name,
             api_key=api_key,
+            temperature=self.settings.agent_temperature,
+            streaming=True,
+            verbose=self.settings.agent_verbose,
+        )
+
+    def _create_deepseek(self) -> BaseChatModel:
+        """创建 DeepSeek ChatModel（使用 langchain_deepseek 官方包）"""
+        from langchain_deepseek import ChatDeepSeek
+
+        # 优先使用独立配置，回退到 openai 共享配置
+        api_key = self.settings.deepseek_api_key or self.settings.openai_api_key
+        if not api_key:
+            raise ValueError(
+                "未配置 DEEPSEEK_API_KEY 或 OPENAI_API_KEY，请在 .env 文件中设置"
+            )
+
+        base_url = self.settings.deepseek_base_url or "https://api.deepseek.com/v1"
+        model = self.settings.deepseek_model_name or "deepseek-chat"
+
+        return ChatDeepSeek(
+            model=model,
+            api_key=api_key,
+            api_base=base_url,
+            temperature=self.settings.agent_temperature,
+            streaming=True,
+            verbose=self.settings.agent_verbose,
+            extra_body={"thinking": {"type": "disabled"}},
+        )
+
+    def _create_siliconflow(self) -> BaseChatModel:
+        """创建 SiliconFlow ChatModel（兼容 OpenAI 协议）"""
+        # 优先使用独立配置，回退到 openai 共享配置
+        api_key = self.settings.siliconflow_api_key or self.settings.openai_api_key
+        if not api_key:
+            raise ValueError(
+                "未配置 SILICONFLOW_API_KEY 或 OPENAI_API_KEY，请在 .env 文件中设置"
+            )
+
+        base_url = self.settings.siliconflow_base_url or "https://api.siliconflow.cn/v1"
+        model = self.settings.siliconflow_model_name or "deepseek-ai/DeepSeek-V3"
+
+        return ChatOpenAI(
+            model=model,
+            api_key=api_key,
+            base_url=base_url,
             temperature=self.settings.agent_temperature,
             streaming=True,
             verbose=self.settings.agent_verbose,
@@ -133,11 +180,46 @@ class ModelFactory:
                     api_base=base_url,
                     temperature=0.2,
                     verbose=s.agent_verbose,
-                    model_kwargs={"extra_body": {"thinking": {"type": "disabled"}}},
+                    extra_body={"thinking": {"type": "disabled"}},
                 )
 
             return ChatOpenAI(
                 model=s.openai_model_name,
+                api_key=api_key,
+                base_url=base_url,
+                temperature=0.2,
+                verbose=s.agent_verbose,
+            )
+
+        elif provider == "deepseek":
+            from langchain_deepseek import ChatDeepSeek
+
+            api_key = s.deepseek_api_key or s.openai_api_key
+            if not api_key:
+                raise ValueError("未配置 DEEPSEEK_API_KEY 或 OPENAI_API_KEY")
+
+            base_url = s.deepseek_base_url or "https://api.deepseek.com/v1"
+            model = s.deepseek_model_name or "deepseek-chat"
+
+            return ChatDeepSeek(
+                model=model,
+                api_key=api_key,
+                api_base=base_url,
+                temperature=0.2,
+                verbose=s.agent_verbose,
+                extra_body={"thinking": {"type": "disabled"}},
+            )
+
+        elif provider == "siliconflow":
+            api_key = s.siliconflow_api_key or s.openai_api_key
+            if not api_key:
+                raise ValueError("未配置 SILICONFLOW_API_KEY 或 OPENAI_API_KEY")
+
+            base_url = s.siliconflow_base_url or "https://api.siliconflow.cn/v1"
+            model = s.siliconflow_model_name or "deepseek-ai/DeepSeek-V3"
+
+            return ChatOpenAI(
+                model=model,
                 api_key=api_key,
                 base_url=base_url,
                 temperature=0.2,
