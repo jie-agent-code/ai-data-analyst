@@ -1,0 +1,22 @@
+services:
+  agent:
+    build: .
+    container_name: python-ai-agent
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    volumes:
+      # 持久化会话数据
+      - ./sessions:/app/sessions
+      # 持久化工作目录（Agent 文件操作）
+      - ./workspace:/app/workspace
+      # 开发模式：实时同步代码（可选，注释掉用构建版本）
+      # - ./agent:/app/agent
+      # - ./ui:/app/ui
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3

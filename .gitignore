@@ -1,0 +1,45 @@
+# ==================== 敏感信息 ====================
+.env
+*.key
+*.pem
+
+# ==================== 对话历史 & 会话数据 ====================
+sessions/
+history/
+.agent_history
+
+# ==================== Python 编译产物 ====================
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+*.egg
+python_ai_agent.egg-info/
+
+# ==================== Chainlit 运行时 ====================
+.chainlit/
+.chainlit.lock
+*.chainlit/
+
+# ==================== 测试 & IDE ====================
+.pytest_cache/
+.coverage
+htmlcov/
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+.codebuddy/
+
+# ==================== 系统文件 ====================
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ==================== 虚拟环境 ====================
+venv/
+.venv/
+env/

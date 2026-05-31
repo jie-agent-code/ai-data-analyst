@@ -1,0 +1,53 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+
+# 虚拟环境
+.venv/
+venv/
+env/
+
+# 环境变量（含 API Key，切勿提交）
+.env
+*.env.local
+
+# 会话数据（运行时生成）
+sessions/
+*.json
+
+# 工作目录
+workspace/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# 系统文件
+.DS_Store
+Thumbs.db
+
+# Git
+.git/
+.gitignore
+
+# 测试
+.pytest_cache/
+htmlcov/
+.coverage
+*.cover
+
+# Chainlit
+.chainlit/translations/
+.files/
+
+# Docker
+Dockerfile
+docker-compose.yml
+.dockerignore
